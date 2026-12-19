@@ -73,7 +73,7 @@ class KavitaEventHandler(
             hubConnection.start()
                 .delaySubscription(10, SECONDS, Schedulers.trampoline())
                 .doOnError {
-                    logger.error(it) { }
+                    logger.error(it) { "Failed to connect to Kavita" }
                     invalidateRejectedToken(it)
                 }
         }
