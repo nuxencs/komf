@@ -3,9 +3,6 @@ package snd.komf.mediaserver
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import io.ktor.client.HttpClient
-import io.ktor.client.plugins.auth.Auth
-import io.ktor.client.plugins.auth.providers.BearerTokens
-import io.ktor.client.plugins.auth.providers.bearer
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.cookies.AcceptAllCookiesStorage
 import io.ktor.client.plugins.defaultRequest
@@ -33,6 +30,7 @@ import snd.komf.mediaserver.kavita.KavitaClient
 import snd.komf.mediaserver.kavita.KavitaEventHandler
 import snd.komf.mediaserver.kavita.KavitaMediaServerClientAdapter
 import snd.komf.mediaserver.kavita.KavitaTokenProvider
+import snd.komf.mediaserver.kavita.kavitaBearerAuth
 import snd.komf.mediaserver.komga.KomgaEventHandler
 import snd.komf.mediaserver.komga.KomgaMediaServerClientAdapter
 import snd.komf.mediaserver.match.repository.BookThumbnailsRepository
@@ -183,9 +181,7 @@ class MediaServerModule(
             clock = Clock.System
         )
         kavitaKtorClient = kavitaKtorBase.config {
-            install(Auth) {
-                bearer { loadTokens { BearerTokens(kavitaTokenProvider.getToken(), null) } }
-            }
+            kavitaBearerAuth(kavitaTokenProvider)
         }
         kavitaClient = KavitaClient(kavitaKtorClient, jsonBase, kavitaConfig.apiKey)
         kavitaMediaServerClient = KavitaMediaServerClientAdapter(kavitaClient)
