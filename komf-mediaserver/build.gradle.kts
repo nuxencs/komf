@@ -42,6 +42,10 @@ kotlin {
             api(libs.komga.client)
 
         }
+        jvmTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.ktor.client.mock)
+        }
     }
 
 }

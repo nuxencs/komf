@@ -1,5 +1,6 @@
 package snd.komf.mediaserver.kavita
 
+import com.microsoft.signalr.HttpRequestException
 import com.microsoft.signalr.HubConnection
 import com.microsoft.signalr.HubConnectionBuilder
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -43,6 +44,8 @@ class KavitaEventHandler(
     private val eventHandlerScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val lock = ReentrantLock()
     private var hubConnection: HubConnection? = null
+    @Volatile
+    private var hubToken: String? = null
     private val volumesChanged: MutableList<Int> = ArrayList()
 
     private var lastScan: Instant = clock.now()
@@ -54,7 +57,9 @@ class KavitaEventHandler(
         val url = baseUrl.appendPathSegments("hubs", "messages")
         val hubConnection: HubConnection = HubConnectionBuilder
             .create(url.buildString())
-            .withAccessTokenProvider(Single.defer { Single.just(runBlocking { tokenProvider.getToken() }) })
+            .withAccessTokenProvider(Single.defer {
+                Single.just(runBlocking { tokenProvider.getToken() }.also { hubToken = it })
+            })
             .build()
         hubConnection.on("NotificationProgress", ::processProgressNotification, NotificationProgressEvent::class.java)
         hubConnection.on("CoverUpdate", ::processCoverUpdate, CoverUpdateEvent::class.java)
@@ -67,7 +72,10 @@ class KavitaEventHandler(
         Completable.defer {
             hubConnection.start()
                 .delaySubscription(10, SECONDS, Schedulers.trampoline())
-                .doOnError { logger.error(it) { } }
+                .doOnError {
+                    logger.error(it) { }
+                    invalidateRejectedToken(it)
+                }
         }
             .retry().subscribeOn(Schedulers.io()).subscribe()
         logger.info { "connecting to Kavita event listener ${url.buildString()}" }
@@ -78,10 +86,22 @@ class KavitaEventHandler(
         if (isActive) {
             Completable.defer {
                 hubConnection.start().delaySubscription(10, SECONDS, Schedulers.trampoline())
-                    .doOnError { logger.error(it) { "Failed to reconnect to Kavita" } }
+                    .doOnError {
+                        logger.error(it) { "Failed to reconnect to Kavita" }
+                        invalidateRejectedToken(it)
+                    }
             }
                 .retry { _ -> isActive }
                 .subscribeOn(Schedulers.io()).subscribe()
+        }
+    }
+
+    // without this, a revoked token is sent again on every retry and the hub never reconnects
+    private fun invalidateRejectedToken(error: Throwable) {
+        val token = hubToken
+        if (error is HttpRequestException && error.statusCode == 401 && token != null) {
+            logger.info { "Kavita rejected the access token, authenticating again on the next attempt" }
+            runBlocking { tokenProvider.invalidate(token) }
         }
     }
 
